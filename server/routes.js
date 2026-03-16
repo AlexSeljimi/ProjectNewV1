@@ -71,6 +71,20 @@ function normalizeStringArray(values) {
     return normalized;
 }
 
+function getNormalizedRequiredGenres(preferences) {
+    const requiredGenres = normalizeStringArray(preferences.requiredGenres);
+
+    if(requiredGenres.length > 0) {
+        return requiredGenres;
+    }
+
+    if(typeof preferences.genre === "string" && preferences.genre.trim()) {
+        return [preferences.genre.trim()];
+    }
+
+    return [];
+}
+
 function parseRuntimeMinutes(runtime) {
     if(typeof runtime !== "string") {
         return null;
@@ -83,6 +97,7 @@ function parseRuntimeMinutes(runtime) {
 function normalizeChatPreferences(preferences = {}) {
     const normalized = {
         genre: null,
+        requiredGenres: [],
         excludedGenres: [],
         actor: null,
         excludedActors: [],
@@ -95,16 +110,15 @@ function normalizeChatPreferences(preferences = {}) {
         yearMax: null
     };
 
-    if(typeof preferences.genre === "string" && preferences.genre.trim()) {
-        normalized.genre = preferences.genre.trim();
-    }
+    normalized.requiredGenres = getNormalizedRequiredGenres(preferences);
+    normalized.genre = normalized.requiredGenres[0] ?? null;
 
     if(typeof preferences.actor === "string" && preferences.actor.trim()) {
         normalized.actor = preferences.actor.trim();
     }
 
     normalized.excludedGenres = normalizeStringArray(preferences.excludedGenres)
-        .filter((genre) => genre !== normalized.genre);
+        .filter((genre) => !normalized.requiredGenres.includes(genre));
     normalized.excludedActors = normalizeStringArray(preferences.excludedActors)
         .filter((actor) => actor !== normalized.actor);
 
@@ -383,11 +397,11 @@ async function handleRequest(req, res, db) {
 
                 const query = {};
 
-                if(preferences.genre || preferences.excludedGenres.length > 0) {
+                if(preferences.requiredGenres.length > 0 || preferences.excludedGenres.length > 0) {
                     query.genre = {};
 
-                    if(preferences.genre) {
-                        query.genre.$in = [preferences.genre];
+                    if(preferences.requiredGenres.length > 0) {
+                        query.genre.$all = preferences.requiredGenres;
                     }
 
                     if(preferences.excludedGenres.length > 0) {

@@ -98,6 +98,7 @@ async function loadChatData() {
 function createEmptyPreferences() {
     return {
         genre: null,
+        requiredGenres: [],
         excludedGenres: [],
         actor: null,
         excludedActors: [],
@@ -126,6 +127,7 @@ function createInitialChatState() {
         preferences: createEmptyPreferences(),
         skippedSlots: createSkippedSlots(),
         pendingSlot: null,
+        pendingSlotMode: null,
         lastUpdatedSlot: null
     };
 }
@@ -210,6 +212,24 @@ function collectNegatedMatches(normalizedMessage, matchers) {
     };
 }
 
+function getRequiredGenres(preferences) {
+    if(Array.isArray(preferences.requiredGenres) && preferences.requiredGenres.length > 0) {
+        return uniqueValues(preferences.requiredGenres);
+    }
+
+    if(typeof preferences.genre === "string" && preferences.genre.trim()) {
+        return [preferences.genre.trim()];
+    }
+
+    return [];
+}
+
+function setRequiredGenres(preferences, genres) {
+    const normalizedGenres = uniqueValues(genres);
+    preferences.requiredGenres = normalizedGenres;
+    preferences.genre = normalizedGenres[0] ?? null;
+}
+
 function clampNumber(value, min, max) {
     if(!Number.isFinite(value)) return null;
     return Math.max(min, Math.min(max, value));
@@ -239,7 +259,7 @@ function hasYearPreference(preferences) {
 
 function hasAnyCriteria(preferences) {
     return Boolean(
-        preferences.genre ||
+        getRequiredGenres(preferences).length > 0 ||
         preferences.excludedGenres.length > 0 ||
         preferences.actor ||
         preferences.excludedActors.length > 0 ||
@@ -291,20 +311,26 @@ function parseTwoDigitDecade(decadeDigits) {
     return decade <= 20 ? 2000 + decade : 1900 + decade;
 }
 
-function extractGenre(normalizedMessage) {
+function extractGenres(normalizedMessage) {
+    const matchedGenres = [];
+
     for(const alias of GENRE_ALIASES) {
         if(containsPhrase(normalizedMessage, alias.phrase)) {
-            return alias.genre;
+            matchedGenres.push(alias.genre);
         }
     }
 
     for(const genre of genreMatchers) {
         if(containsPhrase(normalizedMessage, genre.normalized)) {
-            return genre.value;
+            matchedGenres.push(genre.value);
         }
     }
 
-    return null;
+    return uniqueValues(matchedGenres);
+}
+
+function extractGenre(normalizedMessage) {
+    return extractGenres(normalizedMessage)[0] ?? null;
 }
 
 function extractActor(normalizedMessage) {
@@ -526,9 +552,10 @@ function applyUserMessage(message) {
     const actorNegationResult = collectNegatedMatches(genreNegationResult.sanitizedMessage, actorMatchers);
     const positiveMessage = actorNegationResult.sanitizedMessage;
 
+    const currentRequiredGenres = getRequiredGenres(preferences);
     const excludedGenres = genreNegationResult.values;
     const excludedActors = actorNegationResult.values;
-    const extractedGenre = extractGenre(positiveMessage);
+    const extractedGenres = extractGenres(positiveMessage);
     const extractedActor = extractActor(positiveMessage);
 
     if(excludedGenres.length > 0) {
@@ -539,7 +566,7 @@ function applyUserMessage(message) {
         recognizedSlots.add("actor");
     }
 
-    if(extractedGenre) {
+    if(extractedGenres.length > 0) {
         recognizedSlots.add("genre");
     }
 
@@ -547,10 +574,12 @@ function applyUserMessage(message) {
         recognizedSlots.add("actor");
     }
 
-    const genreConflict = extractedGenre && excludedGenres.includes(extractedGenre)
+    const conflictingPositiveGenres = extractedGenres.filter((genre) => excludedGenres.includes(genre));
+
+    const genreConflict = conflictingPositiveGenres.length > 0
         ? {
             slot: "genre",
-            value: extractedGenre
+            value: conflictingPositiveGenres[0]
         }
         : null;
 
@@ -562,14 +591,19 @@ function applyUserMessage(message) {
         : null;
 
     const conflict = genreConflict || actorConflict;
+    const shouldReplaceGenres = chatState.pendingSlot === "genre" && chatState.pendingSlotMode === "relax";
 
     if(excludedGenres.length > 0 && !genreConflict) {
         const mergedExcludedGenres = addUniqueValues(preferences.excludedGenres, excludedGenres);
+        const updatedRequiredGenres = currentRequiredGenres.filter((genre) => !mergedExcludedGenres.includes(genre));
 
-        if(preferences.genre && mergedExcludedGenres.includes(preferences.genre)) {
-            preferences.genre = null;
+        if(!arraysEqual(currentRequiredGenres, updatedRequiredGenres)) {
+            setRequiredGenres(preferences, updatedRequiredGenres);
             chatState.skippedSlots.genre = false;
-            changedSlots.push("genre");
+
+            if(!changedSlots.includes("genre")) {
+                changedSlots.push("genre");
+            }
         }
 
         if(!arraysEqual(preferences.excludedGenres, mergedExcludedGenres)) {
@@ -583,16 +617,22 @@ function applyUserMessage(message) {
         }
     }
 
-    if(extractedGenre && !genreConflict) {
-        const updatedExcludedGenres = removeValue(preferences.excludedGenres, extractedGenre);
+    if(extractedGenres.length > 0 && !genreConflict) {
+        const updatedExcludedGenres = preferences.excludedGenres.filter((genre) => !extractedGenres.includes(genre));
+        const nextRequiredGenres = shouldReplaceGenres
+            ? uniqueValues(extractedGenres)
+            : addUniqueValues(getRequiredGenres(preferences), extractedGenres);
 
         if(!arraysEqual(preferences.excludedGenres, updatedExcludedGenres)) {
             preferences.excludedGenres = updatedExcludedGenres;
-            changedSlots.push("genre");
+
+            if(!changedSlots.includes("genre")) {
+                changedSlots.push("genre");
+            }
         }
 
-        if(preferences.genre !== extractedGenre) {
-            preferences.genre = extractedGenre;
+        if(!arraysEqual(getRequiredGenres(preferences), nextRequiredGenres)) {
+            setRequiredGenres(preferences, nextRequiredGenres);
             chatState.skippedSlots.genre = false;
             chatState.lastUpdatedSlot = "genre";
 
@@ -718,7 +758,7 @@ function applyUserMessage(message) {
     ) {
         chatState.skippedSlots[chatState.pendingSlot] = true;
 
-        if(chatState.pendingSlot === "genre") preferences.genre = null;
+        if(chatState.pendingSlot === "genre") setRequiredGenres(preferences, []);
         if(chatState.pendingSlot === "actor") preferences.actor = null;
         if(chatState.pendingSlot === "rating") preferences.rating = null;
         if(chatState.pendingSlot === "runtime") {
@@ -832,7 +872,7 @@ function getQuestionPrompt(slot, totalMatches) {
 
 function getNextQuestionScore(slot, totalMatches) {
     const preferences = chatState.preferences;
-    const hasGenre = Boolean(preferences.genre);
+    const hasGenre = getRequiredGenres(preferences).length > 0;
     const hasActor = Boolean(preferences.actor);
     const hasRating = preferences.rating !== null;
     const hasRuntime = hasRuntimePreference(preferences);
@@ -957,6 +997,10 @@ function buildNoResultsMessage(slot) {
     }
 
     if(slot === "genre") {
+        if(getRequiredGenres(chatState.preferences).length > 1) {
+            return "That genre combination looks too narrow. Want to remove one genre or try a different combination?";
+        }
+
         return "That combination looks too narrow. The genre preference is probably the tightest one right now. Want to change it or relax it?";
     }
 
@@ -983,6 +1027,7 @@ function chooseRelaxationSlot(changedSlots) {
     const preferences = chatState.preferences;
     const changedSet = new Set(changedSlots);
     const candidates = [];
+    const requiredGenres = getRequiredGenres(preferences);
 
     if(preferences.actor || preferences.excludedActors.length > 0) {
         candidates.push({
@@ -1048,10 +1093,10 @@ function chooseRelaxationSlot(changedSlots) {
         });
     }
 
-    if(preferences.genre || preferences.excludedGenres.length > 0) {
+    if(requiredGenres.length > 0 || preferences.excludedGenres.length > 0) {
         candidates.push({
             slot: "genre",
-            score: 35 + (preferences.excludedGenres.length * 10) +
+            score: 35 + (preferences.excludedGenres.length * 10) + (Math.max(0, requiredGenres.length - 1) * 20) +
                 (changedSet.has("genre") ? 25 : 0) +
                 (chatState.lastUpdatedSlot === "genre" ? 10 : 0)
         });
@@ -1176,6 +1221,7 @@ async function handleConversation(message) {
 
     if(parseResult.conflict) {
         chatState.pendingSlot = parseResult.conflict.slot;
+        chatState.pendingSlotMode = "clarify";
         await addBotMessage(buildConflictMessage(parseResult.conflict));
         return;
     }
@@ -1192,6 +1238,7 @@ async function handleConversation(message) {
 
     if(!hasAnyCriteria(chatState.preferences)) {
         chatState.pendingSlot = "genre";
+        chatState.pendingSlotMode = "narrow";
         await addBotMessage("Tell me a genre or an actor you want, and I'll narrow it down.");
         return;
     }
@@ -1214,6 +1261,7 @@ async function handleConversation(message) {
     if(result.totalMatches === 0) {
         const relaxationSlot = chooseRelaxationSlot(parseResult.changedSlots);
         chatState.pendingSlot = relaxationSlot;
+        chatState.pendingSlotMode = "relax";
         await addBotMessage(buildNoResultsMessage(relaxationSlot));
         return;
     }
@@ -1228,6 +1276,7 @@ async function handleConversation(message) {
 
     if(nextQuestion) {
         chatState.pendingSlot = nextQuestion.slot;
+        chatState.pendingSlotMode = "narrow";
         await addBotMessage(nextQuestion.text);
         return;
     }
