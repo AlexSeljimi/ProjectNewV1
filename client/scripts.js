@@ -244,6 +244,60 @@ function initMenuDropdown() {
 
 document.addEventListener("DOMContentLoaded", initMenuDropdown);
 
+function getRandomMovie(movies) {
+  if(!Array.isArray(movies) || movies.length === 0) {
+    return null;
+  }
+
+  const randomIndex = Math.floor(Math.random() * movies.length);
+  return movies[randomIndex];
+}
+
+function setHomepageHeroBackground(movies) {
+  const homeHero = document.getElementById("homeHero");
+
+  if(!homeHero) {
+    return;
+  }
+
+  const randomMovie = getRandomMovie(movies);
+
+  if(!randomMovie || !randomMovie.normalized_id) {
+    return;
+  }
+
+  const posterUrl = `${API_BASE}/image/${randomMovie.normalized_id}`;
+  const overlay = "linear-gradient(to bottom, rgba(0, 0, 0, 0.28), rgba(0, 0, 0, 0.42))";
+
+  homeHero.style.backgroundImage = `${overlay}, url(${posterUrl})`;
+}
+
+function createRecommendationSlide(movie) {
+  const container = document.createElement("div");
+  container.classList.add("movie-slide");
+
+  const img = document.createElement("img");
+  img.loading = "lazy"; // Makes the website faster and more responsive due to large amount of data
+
+  // Use of server endpoint to connect movie title to image
+  img.src = `${API_BASE}/image/${movie.normalized_id}`;
+  img.alt = movie.name;
+  img.title = `${movie.name} (${movie.year})`;
+
+  const title = document.createElement("p");
+  title.classList.add("movie-title");
+  title.textContent = `${movie.name} (${movie.year})`;
+
+  container.appendChild(img);
+  container.appendChild(title);
+
+  container.addEventListener("click", () => {
+    window.location.href = `movie.html?id=${movie._id}`;
+  });
+
+  return container;
+}
+
 async function loadRecommendations(){
 
   const track = document.getElementById("recommendationTrack");
@@ -253,58 +307,30 @@ async function loadRecommendations(){
 
   try {
     const response = await fetch(`${API_BASE}/movies`);
+
+    if(!response.ok) {
+      throw new Error("Could not load homepage movies");
+    }
+
     const movies = await response.json();
+
+    if(!Array.isArray(movies) || movies.length === 0) {
+      track.innerHTML = "";
+      return;
+    }
+
+    setHomepageHeroBackground(movies);
 
     track.innerHTML = "";
 
     for(const movie of movies) {
-      const container = document.createElement("div");
-      container.classList.add("movie-slide");
-
-      const img = document.createElement("img");
-      img.loading = "lazy"; // Makes the website faster and more responsive due to large amount of data
-
-      // Use of server endpoint to connect movie title to image
-      img.src = `${API_BASE}/image/${movie.normalized_id}`;
-      img.alt = movie.name;
-      img.title = `${movie.name} (${movie.year})`;
-
-      const title = document.createElement("p");
-      title.classList.add("movie-title");
-      title.textContent = `${movie.name} (${movie.year})`;
-
-      container.appendChild(img);
-      container.appendChild(title);
-
-      container.addEventListener("click", () => {
-        window.location.href = `movie.html?id=${movie._id}`;
-      });
-
+      const container = createRecommendationSlide(movie);
       track.appendChild(container);
     }
 
     // Duplicate trick for infinite slideshow action event
     for(const movie of movies) {
-      const container = document.createElement("div");
-      container.classList.add("movie-slide");
-
-      const img = document.createElement("img");
-      img.loading = "lazy";
-      img.src = `${API_BASE}/image/${movie.normalized_id}`;
-      img.alt = movie.name;
-      img.title = `${movie.name} (${movie.year})`;
-
-      const title = document.createElement("p");
-      title.classList.add("movie-title");
-      title.textContent = `${movie.name} (${movie.year})`;
-
-      container.appendChild(img);
-      container.appendChild(title);
-
-      container.addEventListener("click", () => {
-        window.location.href = `movie.html?id=${movie._id}`;
-      });
-
+      const container = createRecommendationSlide(movie);
       track.appendChild(container);
     }
 

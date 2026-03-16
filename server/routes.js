@@ -285,10 +285,10 @@ async function handleRequest(req, res, db) {
     // To get all data on movies with a limit
     if(req.method === "GET" && pathname === "/movies") {
         const movies = await db.collection("imdb")
-            .find(
-                {},
+            .aggregate([
+                { $sample: { size: 50 } },
                 {
-                    projection: {
+                    $project: {
                         _id: 1,
                         normalized_id: 1,
                         name: 1,
@@ -297,8 +297,7 @@ async function handleRequest(req, res, db) {
                         rating: 1
                     }
                 }
-            )
-            .limit(50)
+            ])
             .toArray();
 
         res.statusCode = 200;
