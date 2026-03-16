@@ -27,6 +27,24 @@ function clampNumber(value, min, max) {
     return Math.max(min, Math.min(max, value));
 }
 
+function parseYearNumber(value) {
+    if(value === null || value === undefined) {
+        return null;
+    }
+
+    if(typeof value === "string" && value.trim() === "") {
+        return null;
+    }
+
+    const number = Number(value);
+
+    if(!Number.isInteger(number) || number < 1800 || number > 2100) {
+        return null;
+    }
+
+    return number;
+}
+
 function parseRuntimeMinutes(runtime) {
     if(typeof runtime !== "string") {
         return null;
@@ -44,7 +62,9 @@ function normalizeChatPreferences(preferences = {}) {
         runtimeMinMinutes: null,
         runtimeMaxMinutes: null,
         bechdelMin: null,
-        bechdelMax: null
+        bechdelMax: null,
+        yearMin: null,
+        yearMax: null
     };
 
     if(typeof preferences.genre === "string" && preferences.genre.trim()) {
@@ -59,6 +79,8 @@ function normalizeChatPreferences(preferences = {}) {
     normalized.runtimeMinMinutes = parsePositiveNumber(preferences.runtimeMinMinutes);
     normalized.runtimeMaxMinutes = parsePositiveNumber(preferences.runtimeMaxMinutes);
     normalized.bechdelMin = clampNumber(parsePositiveNumber(preferences.bechdelMin), 0, 3);
+    normalized.yearMin = parseYearNumber(preferences.yearMin);
+    normalized.yearMax = parseYearNumber(preferences.yearMax);
 
     if(normalized.runtimeMinMinutes === null && normalized.runtimeMaxMinutes === null) {
         if(preferences.runtime === 120) {
@@ -86,6 +108,16 @@ function normalizeChatPreferences(preferences = {}) {
         const currentMin = normalized.runtimeMinMinutes;
         normalized.runtimeMinMinutes = normalized.runtimeMaxMinutes;
         normalized.runtimeMaxMinutes = currentMin;
+    }
+
+    if(
+        normalized.yearMin !== null &&
+        normalized.yearMax !== null &&
+        normalized.yearMin > normalized.yearMax
+    ) {
+        const currentMin = normalized.yearMin;
+        normalized.yearMin = normalized.yearMax;
+        normalized.yearMax = currentMin;
     }
 
     return normalized;
@@ -328,6 +360,18 @@ async function handleRequest(req, res, db) {
 
                 if(preferences.rating !== null) {
                     query.rating = { $gte: preferences.rating };
+                }
+
+                if(preferences.yearMin !== null || preferences.yearMax !== null) {
+                    query.year = {};
+
+                    if(preferences.yearMin !== null) {
+                        query.year.$gte = preferences.yearMin;
+                    }
+
+                    if(preferences.yearMax !== null) {
+                        query.year.$lte = preferences.yearMax;
+                    }
                 }
 
                 const aggregatedMovies = await db.collection("imdb").aggregate([

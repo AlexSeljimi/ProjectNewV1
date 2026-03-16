@@ -94,7 +94,9 @@ function createEmptyPreferences() {
         rating: null,
         runtimeMinMinutes: null,
         runtimeMaxMinutes: null,
-        bechdelMin: null
+        bechdelMin: null,
+        yearMin: null,
+        yearMax: null
     };
 }
 
@@ -104,7 +106,8 @@ function createSkippedSlots() {
         actor: false,
         rating: false,
         runtime: false,
-        bechdel: false
+        bechdel: false,
+        year: false
     };
 }
 
@@ -173,14 +176,60 @@ function hasRuntimePreference(preferences) {
     return preferences.runtimeMinMinutes !== null || preferences.runtimeMaxMinutes !== null;
 }
 
+function hasYearPreference(preferences) {
+    return preferences.yearMin !== null || preferences.yearMax !== null;
+}
+
 function hasAnyCriteria(preferences) {
     return Boolean(
         preferences.genre ||
         preferences.actor ||
         preferences.rating !== null ||
         preferences.bechdelMin !== null ||
-        hasRuntimePreference(preferences)
+        hasRuntimePreference(preferences) ||
+        hasYearPreference(preferences)
     );
+}
+
+function parseYearValue(value) {
+    const year = Number(value);
+
+    if(!Number.isInteger(year) || year < 1800 || year > 2100) {
+        return null;
+    }
+
+    return year;
+}
+
+function buildYearRange(yearMin, yearMax = yearMin) {
+    const normalizedMin = parseYearValue(yearMin);
+    const normalizedMax = parseYearValue(yearMax);
+
+    if(normalizedMin === null || normalizedMax === null) {
+        return null;
+    }
+
+    if(normalizedMin <= normalizedMax) {
+        return {
+            yearMin: normalizedMin,
+            yearMax: normalizedMax
+        };
+    }
+
+    return {
+        yearMin: normalizedMax,
+        yearMax: normalizedMin
+    };
+}
+
+function parseTwoDigitDecade(decadeDigits) {
+    const decade = Number(decadeDigits);
+
+    if(!Number.isInteger(decade) || decade < 0 || decade > 99) {
+        return null;
+    }
+
+    return decade <= 20 ? 2000 + decade : 1900 + decade;
 }
 
 function extractGenre(normalizedMessage) {
@@ -305,6 +354,60 @@ function extractRuntime(message) {
     return null;
 }
 
+function extractYear(message) {
+    const lowered = message.toLowerCase();
+
+    const aroundMatch = lowered.match(/\b(?:around|about)\s+((?:18|19|20)\d{2})\b/i);
+
+    if(aroundMatch) {
+        const year = parseYearValue(aroundMatch[1]);
+
+        if(year !== null) {
+            return buildYearRange(year - 2, year + 2);
+        }
+    }
+
+    const betweenMatch = lowered.match(/\bbetween\s+((?:18|19|20)\d{2})\s+(?:and|to)\s+((?:18|19|20)\d{2})\b/i);
+
+    if(betweenMatch) {
+        return buildYearRange(betweenMatch[1], betweenMatch[2]);
+    }
+
+    const fromToMatch = lowered.match(/\bfrom\s+((?:18|19|20)\d{2})\s+(?:to|through|until|-)\s+((?:18|19|20)\d{2})\b/i);
+
+    if(fromToMatch) {
+        return buildYearRange(fromToMatch[1], fromToMatch[2]);
+    }
+
+    const fourDigitDecadeMatch = lowered.match(/\b(?:from|in|made in|released in|set in)?\s*(?:the\s+)?((?:18|19|20)\d0)s\b/i);
+
+    if(fourDigitDecadeMatch) {
+        const decadeStart = parseYearValue(fourDigitDecadeMatch[1]);
+
+        if(decadeStart !== null) {
+            return buildYearRange(decadeStart, decadeStart + 9);
+        }
+    }
+
+    const twoDigitDecadeMatch = lowered.match(/\b(?:from|in|made in|released in|set in)?\s*(?:the\s+)?(\d{2})s\b/i);
+
+    if(twoDigitDecadeMatch) {
+        const decadeStart = parseTwoDigitDecade(twoDigitDecadeMatch[1]);
+
+        if(decadeStart !== null) {
+            return buildYearRange(decadeStart, decadeStart + 9);
+        }
+    }
+
+    const exactYearMatch = lowered.match(/\b((?:18|19|20)\d{2})\b/i);
+
+    if(exactYearMatch) {
+        return buildYearRange(exactYearMatch[1]);
+    }
+
+    return null;
+}
+
 function extractBechdel(message, normalizedMessage) {
     const numericMatch = message.match(/bechdel(?: test| score)?\s*(?:of\s*|score\s*|at least\s*|minimum\s*|min\s*|above\s*|over\s*|>=\s*)?([0-3])/i);
 
@@ -416,6 +519,25 @@ function applyUserMessage(message) {
         recognizedSlots.add("runtime");
     }
 
+    const extractedYear = extractYear(message);
+
+    if(extractedYear) {
+        const yearChanged =
+            preferences.yearMin !== extractedYear.yearMin ||
+            preferences.yearMax !== extractedYear.yearMax;
+
+        preferences.yearMin = extractedYear.yearMin;
+        preferences.yearMax = extractedYear.yearMax;
+        chatState.skippedSlots.year = false;
+
+        if(yearChanged) {
+            chatState.lastUpdatedSlot = "year";
+            changedSlots.push("year");
+        }
+
+        recognizedSlots.add("year");
+    }
+
     const extractedBechdel = extractBechdel(message, normalizedMessage);
 
     if(extractedBechdel) {
@@ -449,6 +571,10 @@ function applyUserMessage(message) {
         if(chatState.pendingSlot === "runtime") {
             preferences.runtimeMinMinutes = null;
             preferences.runtimeMaxMinutes = null;
+        }
+        if(chatState.pendingSlot === "year") {
+            preferences.yearMin = null;
+            preferences.yearMax = null;
         }
         if(chatState.pendingSlot === "bechdel") preferences.bechdelMin = null;
 
@@ -488,7 +614,11 @@ function getFallbackPrompt(slot) {
         return "You can say \"pass the Bechdel Test\", \"Bechdel 3\", or \"ignore it\".";
     }
 
-    return "Tell me a genre, actor, runtime, rating, or Bechdel preference and I'll narrow it down.";
+    if(slot === "year") {
+        return "Try something like \"from 2004\", \"between 1995 and 2005\", or \"from the 90s\".";
+    }
+
+    return "Tell me a genre, actor, year, runtime, rating, or Bechdel preference and I'll narrow it down.";
 }
 
 function getQuestionPrompt(slot, totalMatches) {
@@ -520,6 +650,12 @@ function getQuestionPrompt(slot, totalMatches) {
         return "Should it pass the Bechdel Test?";
     }
 
+    if(slot === "year") {
+        return totalMatches > 250
+            ? "That still leaves a lot of options. Any release year or decade you want, like 2004 or the 90s?"
+            : "Any release year or decade you want, like 2004 or the 90s?";
+    }
+
     return "Tell me a little more about what you want, and I'll narrow it down.";
 }
 
@@ -529,6 +665,7 @@ function getNextQuestionScore(slot, totalMatches) {
     const hasActor = Boolean(preferences.actor);
     const hasRating = preferences.rating !== null;
     const hasRuntime = hasRuntimePreference(preferences);
+    const hasYear = hasYearPreference(preferences);
     const hasBechdel = preferences.bechdelMin !== null;
     const veryBroad = totalMatches > 500;
 
@@ -558,6 +695,16 @@ function getNextQuestionScore(slot, totalMatches) {
         if(hasGenre || hasActor || hasRating) score += 15;
         if(veryBroad) score += 10;
         if(!hasGenre && !hasActor) score -= 15;
+
+        return score;
+    }
+
+    if(slot === "year" && !hasYear) {
+        let score = 70;
+
+        if(hasGenre || hasActor || hasRating) score += 15;
+        if(veryBroad) score += 10;
+        if(!hasGenre && !hasActor) score -= 10;
 
         return score;
     }
@@ -606,6 +753,7 @@ function chooseNextQuestion(totalMatches) {
         "genre",
         "rating",
         "runtime",
+        "year",
         "actor",
         "bechdel"
     ].filter((slot) => !skippedSlots[slot]);
@@ -649,11 +797,15 @@ function buildNoResultsMessage(slot) {
         return "That combination looks too narrow. Want to broaden the runtime a bit?";
     }
 
+    if(slot === "year") {
+        return "That combination looks too narrow. Want to try a different year or widen the range a little?";
+    }
+
     if(slot === "bechdel") {
         return "That combination looks too narrow. Want to lower the Bechdel requirement or tell me to ignore it?";
     }
 
-    return "That combination looks too narrow. Try relaxing one filter, or tell me what matters most and I'll adjust.";
+    return "That combination looks too narrow. Try relaxing the year, actor, genre, runtime, rating, or Bechdel preference, and I'll adjust.";
 }
 
 function chooseRelaxationSlot(changedSlots) {
@@ -696,6 +848,23 @@ function chooseRelaxationSlot(changedSlots) {
             score: score +
                 (changedSet.has("runtime") ? 25 : 0) +
                 (chatState.lastUpdatedSlot === "runtime" ? 10 : 0)
+        });
+    }
+
+    if(hasYearPreference(preferences)) {
+        const hasExactYear = preferences.yearMin !== null && preferences.yearMax !== null && preferences.yearMin === preferences.yearMax;
+        const rangeWidth = preferences.yearMin !== null && preferences.yearMax !== null
+            ? preferences.yearMax - preferences.yearMin
+            : null;
+        let score = hasExactYear ? 75 : 55;
+
+        if(rangeWidth !== null && rangeWidth <= 5) score += 10;
+
+        candidates.push({
+            slot: "year",
+            score: score +
+                (changedSet.has("year") ? 25 : 0) +
+                (chatState.lastUpdatedSlot === "year" ? 10 : 0)
         });
     }
 
