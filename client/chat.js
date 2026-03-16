@@ -491,6 +491,102 @@ function getFallbackPrompt(slot) {
     return "Tell me a genre, actor, runtime, rating, or Bechdel preference and I'll narrow it down.";
 }
 
+function getQuestionPrompt(slot, totalMatches) {
+    if(slot === "genre") {
+        return totalMatches > 250
+            ? "That still leaves a lot of options. What genre are you in the mood for?"
+            : "What genre are you in the mood for?";
+    }
+
+    if(slot === "rating") {
+        return totalMatches > 250
+            ? "That still leaves a lot of options. What minimum IMDb rating should I aim for?"
+            : "What minimum IMDb rating should I aim for?";
+    }
+
+    if(slot === "runtime") {
+        return totalMatches > 250
+            ? "Want to narrow it by runtime: under 2 hours, or something longer?"
+            : "Do you want something under 2 hours, or something longer?";
+    }
+
+    if(slot === "actor") {
+        return totalMatches > 120
+            ? "If you want, we can narrow it further with an actor. Anyone in mind?"
+            : "Any actor you want to watch?";
+    }
+
+    if(slot === "bechdel") {
+        return "Should it pass the Bechdel Test?";
+    }
+
+    return "Tell me a little more about what you want, and I'll narrow it down.";
+}
+
+function getNextQuestionScore(slot, totalMatches) {
+    const preferences = chatState.preferences;
+    const hasGenre = Boolean(preferences.genre);
+    const hasActor = Boolean(preferences.actor);
+    const hasRating = preferences.rating !== null;
+    const hasRuntime = hasRuntimePreference(preferences);
+    const hasBechdel = preferences.bechdelMin !== null;
+    const veryBroad = totalMatches > 500;
+
+    if(slot === "genre" && !hasGenre) {
+        let score = 120;
+
+        if(!hasActor) score += 40;
+        if(hasRating || hasRuntime || hasBechdel) score += 20;
+        if(veryBroad) score += 15;
+
+        return score;
+    }
+
+    if(slot === "rating" && !hasRating) {
+        let score = 90;
+
+        if(hasGenre || hasActor) score += 20;
+        if(veryBroad) score += 15;
+        if(!hasGenre && !hasActor) score -= 25;
+
+        return score;
+    }
+
+    if(slot === "runtime" && !hasRuntime) {
+        let score = 80;
+
+        if(hasGenre || hasActor || hasRating) score += 15;
+        if(veryBroad) score += 10;
+        if(!hasGenre && !hasActor) score -= 15;
+
+        return score;
+    }
+
+    if(slot === "actor" && !hasActor) {
+        let score = 45;
+
+        if(hasGenre) score += 10;
+        if(hasRating && hasRuntime) score += 20;
+        if(veryBroad) score += 10;
+        if(!hasRating) score -= 15;
+        if(!hasRuntime) score -= 10;
+
+        return score;
+    }
+
+    if(slot === "bechdel" && !hasBechdel) {
+        let score = 35;
+
+        if(hasGenre && hasRating) score += 10;
+        if(!hasGenre) score -= 15;
+        if(!hasRating && !hasRuntime && !hasActor) score -= 10;
+
+        return score;
+    }
+
+    return -Infinity;
+}
+
 function chooseNextQuestion(totalMatches) {
     const preferences = chatState.preferences;
     const skippedSlots = chatState.skippedSlots;
@@ -502,82 +598,129 @@ function chooseNextQuestion(totalMatches) {
         };
     }
 
-    if(totalMatches > CHAT_RESULTS_THRESHOLD && preferences.actor && !preferences.genre && !skippedSlots.genre) {
-        return {
-            slot: "genre",
-            text: "What genre are you in the mood for?"
-        };
+    if(totalMatches <= CHAT_RESULTS_THRESHOLD) {
+        return null;
     }
 
-    if(totalMatches > CHAT_RESULTS_THRESHOLD && preferences.genre && !preferences.actor && !skippedSlots.actor) {
-        return {
-            slot: "actor",
-            text: "Any actor you want to watch?"
-        };
+    const candidateSlots = [
+        "genre",
+        "rating",
+        "runtime",
+        "actor",
+        "bechdel"
+    ].filter((slot) => !skippedSlots[slot]);
+
+    let bestSlot = null;
+    let bestScore = -Infinity;
+
+    for(const slot of candidateSlots) {
+        const score = getNextQuestionScore(slot, totalMatches);
+
+        if(score > bestScore) {
+            bestScore = score;
+            bestSlot = slot;
+        }
     }
 
-    if(totalMatches > CHAT_RESULTS_THRESHOLD && !preferences.genre && !preferences.actor && !skippedSlots.genre) {
-        return {
-            slot: "genre",
-            text: "What genre are you in the mood for?"
-        };
+    if(!bestSlot || bestScore === -Infinity) {
+        return null;
     }
 
-    if(totalMatches > CHAT_RESULTS_THRESHOLD && preferences.rating === null && !skippedSlots.rating) {
-        return {
-            slot: "rating",
-            text: "What minimum IMDb rating should I aim for?"
-        };
-    }
-
-    if(totalMatches > CHAT_RESULTS_THRESHOLD && !hasRuntimePreference(preferences) && !skippedSlots.runtime) {
-        return {
-            slot: "runtime",
-            text: "Do you want something under 2 hours, or something longer?"
-        };
-    }
-
-    if(totalMatches > CHAT_RESULTS_THRESHOLD && preferences.bechdelMin === null && !skippedSlots.bechdel) {
-        return {
-            slot: "bechdel",
-            text: "Should it pass the Bechdel Test?"
-        };
-    }
-
-    return null;
+    return {
+        slot: bestSlot,
+        text: getQuestionPrompt(bestSlot, totalMatches)
+    };
 }
 
 function buildNoResultsMessage(slot) {
     if(slot === "actor") {
-        return "I couldn't find a match with that actor and the other filters. Try a different actor or tell me to ignore the actor.";
+        return "That combination looks too narrow. The actor filter is probably the tightest one right now. Want to try a different actor, or tell me to ignore the actor?";
     }
 
     if(slot === "genre") {
-        return "I couldn't find a match in that genre with the other filters. Try another genre.";
+        return "That combination looks too narrow. Want to try another genre?";
     }
 
     if(slot === "rating") {
-        return "I couldn't find a match with that rating floor. Try lowering the minimum IMDb rating a bit.";
+        return "That combination looks too narrow. Want to lower the minimum IMDb rating a little?";
     }
 
     if(slot === "runtime") {
-        return "I couldn't find a match with that runtime filter. Try broadening the runtime a little.";
+        return "That combination looks too narrow. Want to broaden the runtime a bit?";
     }
 
     if(slot === "bechdel") {
-        return "I couldn't find a match with that Bechdel requirement. Try lowering it or tell me to ignore it.";
+        return "That combination looks too narrow. Want to lower the Bechdel requirement or tell me to ignore it?";
     }
 
-    return "I couldn't find a movie with that combination. Try changing the actor, genre, runtime, rating, or Bechdel preference.";
+    return "That combination looks too narrow. Try relaxing one filter, or tell me what matters most and I'll adjust.";
 }
 
 function chooseRelaxationSlot(changedSlots) {
-    const candidates = [...changedSlots].reverse();
+    const preferences = chatState.preferences;
+    const changedSet = new Set(changedSlots);
+    const candidates = [];
 
-    for(const slot of candidates) {
-        if(slot) {
-            return slot;
-        }
+    if(preferences.actor) {
+        candidates.push({
+            slot: "actor",
+            score: 90 +
+                (changedSet.has("actor") ? 25 : 0) +
+                (chatState.lastUpdatedSlot === "actor" ? 10 : 0)
+        });
+    }
+
+    if(preferences.rating !== null) {
+        let score = 55;
+
+        if(preferences.rating >= 8) score += 25;
+        else if(preferences.rating >= 7.5) score += 15;
+        else if(preferences.rating >= 7) score += 10;
+
+        candidates.push({
+            slot: "rating",
+            score: score +
+                (changedSet.has("rating") ? 25 : 0) +
+                (chatState.lastUpdatedSlot === "rating" ? 10 : 0)
+        });
+    }
+
+    if(hasRuntimePreference(preferences)) {
+        let score = preferences.runtimeMinMinutes !== null && preferences.runtimeMaxMinutes !== null ? 70 : 55;
+
+        if(preferences.runtimeMinMinutes !== null && preferences.runtimeMinMinutes >= 150) score += 10;
+        if(preferences.runtimeMaxMinutes !== null && preferences.runtimeMaxMinutes <= 100) score += 10;
+
+        candidates.push({
+            slot: "runtime",
+            score: score +
+                (changedSet.has("runtime") ? 25 : 0) +
+                (chatState.lastUpdatedSlot === "runtime" ? 10 : 0)
+        });
+    }
+
+    if(preferences.bechdelMin !== null) {
+        candidates.push({
+            slot: "bechdel",
+            score: 40 + (preferences.bechdelMin * 10) +
+                (changedSet.has("bechdel") ? 25 : 0) +
+                (chatState.lastUpdatedSlot === "bechdel" ? 10 : 0)
+        });
+    }
+
+    if(preferences.genre) {
+        candidates.push({
+            slot: "genre",
+            score: 35 +
+                (changedSet.has("genre") ? 25 : 0) +
+                (chatState.lastUpdatedSlot === "genre" ? 10 : 0)
+        });
+    }
+
+    candidates.sort((left, right) => right.score - left.score);
+
+    if(candidates.length > 0) {
+        return candidates[0].slot;
     }
 
     return chatState.lastUpdatedSlot;
