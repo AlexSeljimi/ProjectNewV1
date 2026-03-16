@@ -1,6 +1,8 @@
 document.addEventListener("DOMContentLoaded", () => {
     const grid = document.getElementById("genreGrid");
-    if (!grid) return;
+    if(!grid) {
+        return;
+    }
 
     const genres = ["Sci-Fi", "Thriller", "Action", "Romance", "Comedy", "Horror", "Mystery", "Fantasy", "Adventure", "Crime", "Documentary",
         "Biography", "Supernatural", "Coming-of-Age", "Animation", "War", "Family", "Music", "Slice of Life", "Historical Drama",
@@ -8,7 +10,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     genres.sort();
 
-    for (const genre of genres) {
+    for(const genre of genres) {
         const div = document.createElement("button");
         div.className = "genre-item";
         div.textContent = genre;
@@ -19,7 +21,9 @@ document.addEventListener("DOMContentLoaded", () => {
 document.addEventListener("DOMContentLoaded", () => {
     const menuBtn = document.querySelector(".menu-btn");
     const menuDropdown = document.getElementById("menuDropdown");
-    if (!menuBtn || !menuDropdown) return;
+    if(!menuBtn || !menuDropdown) {
+        return;
+    }
 
     // Populate menu dropdown exactly like on index
     menuDropdown.innerHTML = "";
@@ -29,7 +33,7 @@ document.addEventListener("DOMContentLoaded", () => {
         { label: "About", href: "about.html" },
     ];
 
-    for (const item of items) {
+    for(const item of items) {
         const row = document.createElement("div");
         row.className = "dropdown-item";
         row.textContent = item.label;
@@ -47,21 +51,31 @@ document.addEventListener("DOMContentLoaded", () => {
     // Toggle on button click
     menuBtn.addEventListener("click", (e) => {
         e.stopPropagation();
-        menuDropdown.style.display =
-            menuDropdown.style.display === "block" ? "none" : "block";
+
+        if(menuDropdown.style.display === "block") {
+            menuDropdown.style.display = "none";
+        } else {
+            menuDropdown.style.display = "block";
+        }
     });
 
     // Prevent dropdown clicks from closing it
-    menuDropdown.addEventListener("click", (e) => e.stopPropagation());
+    menuDropdown.addEventListener("click", (e) => {
+        e.stopPropagation();
+    });
 
     // Close on outside click
     document.addEventListener("click", (e) => {
         const inside = menuDropdown.contains(e.target) || menuBtn.contains(e.target);
-        if (!inside) menuDropdown.style.display = "none";
+        if(!inside) {
+            menuDropdown.style.display = "none";
+        }
     });
 
     // Close on Escape
     document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") menuDropdown.style.display = "none";
+        if(e.key === "Escape") {
+            menuDropdown.style.display = "none";
+        }
     });
 });

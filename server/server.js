@@ -62,10 +62,11 @@ async function startServer() {
         await connectToDataBase();
 
         server.listen(port, hostName, () => {
-        console.log("Server listening at " + serverURL);
+            console.log("Server listening at " + serverURL);
         });
     } catch (err){
-        sendResponse(res, 500, "text/plain", "Internal Server Error");
+        console.error("Could not start server");
+        console.error(err);
     }
 }
 

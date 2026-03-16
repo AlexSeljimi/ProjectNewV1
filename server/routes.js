@@ -91,7 +91,12 @@ function parseRuntimeMinutes(runtime) {
     }
 
     const match = runtime.match(/(\d+)/);
-    return match ? Number(match[1]) : null;
+
+    if(match) {
+        return Number(match[1]);
+    }
+
+    return null;
 }
 
 function normalizeChatPreferences(preferences = {}) {
@@ -111,16 +116,30 @@ function normalizeChatPreferences(preferences = {}) {
     };
 
     normalized.requiredGenres = getNormalizedRequiredGenres(preferences);
-    normalized.genre = normalized.requiredGenres[0] ?? null;
+
+    if(normalized.requiredGenres.length > 0) {
+        normalized.genre = normalized.requiredGenres[0];
+    } else {
+        normalized.genre = null;
+    }
 
     if(typeof preferences.actor === "string" && preferences.actor.trim()) {
         normalized.actor = preferences.actor.trim();
     }
 
-    normalized.excludedGenres = normalizeStringArray(preferences.excludedGenres)
-        .filter((genre) => !normalized.requiredGenres.includes(genre));
-    normalized.excludedActors = normalizeStringArray(preferences.excludedActors)
-        .filter((actor) => actor !== normalized.actor);
+    const excludedGenres = normalizeStringArray(preferences.excludedGenres);
+    for(const genre of excludedGenres) {
+        if(!normalized.requiredGenres.includes(genre)) {
+            normalized.excludedGenres.push(genre);
+        }
+    }
+
+    const excludedActors = normalizeStringArray(preferences.excludedActors);
+    for(const actor of excludedActors) {
+        if(actor !== normalized.actor) {
+            normalized.excludedActors.push(actor);
+        }
+    }
 
     normalized.rating = clampNumber(parsePositiveNumber(preferences.rating), 0, 10);
     normalized.runtimeMinMinutes = parsePositiveNumber(preferences.runtimeMinMinutes);
@@ -171,17 +190,19 @@ function normalizeChatPreferences(preferences = {}) {
 }
 
 function movieMatchesChatPreferences(movie, preferences) {
-    if(preferences.runtimeMinMinutes !== null) {
-        const runtimeMinutes = parseRuntimeMinutes(movie.runtime);
+    let runtimeMinutes = null;
 
+    if(preferences.runtimeMinMinutes !== null || preferences.runtimeMaxMinutes !== null) {
+        runtimeMinutes = parseRuntimeMinutes(movie.runtime);
+    }
+
+    if(preferences.runtimeMinMinutes !== null) {
         if(runtimeMinutes === null || runtimeMinutes < preferences.runtimeMinMinutes) {
             return false;
         }
     }
 
     if(preferences.runtimeMaxMinutes !== null) {
-        const runtimeMinutes = parseRuntimeMinutes(movie.runtime);
-
         if(runtimeMinutes === null || runtimeMinutes > preferences.runtimeMaxMinutes) {
             return false;
         }
@@ -203,10 +224,49 @@ function movieMatchesChatPreferences(movie, preferences) {
 }
 
 function sortChatMovies(left, right) {
-    return (right.rating ?? 0) - (left.rating ?? 0) ||
-        (right.votes ?? 0) - (left.votes ?? 0) ||
-        (right.year ?? 0) - (left.year ?? 0) ||
-        left.name.localeCompare(right.name);
+    let rightRating = 0;
+    if(right.rating !== null && right.rating !== undefined) {
+        rightRating = right.rating;
+    }
+
+    let leftRating = 0;
+    if(left.rating !== null && left.rating !== undefined) {
+        leftRating = left.rating;
+    }
+
+    if(rightRating !== leftRating) {
+        return rightRating - leftRating;
+    }
+
+    let rightVotes = 0;
+    if(right.votes !== null && right.votes !== undefined) {
+        rightVotes = right.votes;
+    }
+
+    let leftVotes = 0;
+    if(left.votes !== null && left.votes !== undefined) {
+        leftVotes = left.votes;
+    }
+
+    if(rightVotes !== leftVotes) {
+        return rightVotes - leftVotes;
+    }
+
+    let rightYear = 0;
+    if(right.year !== null && right.year !== undefined) {
+        rightYear = right.year;
+    }
+
+    let leftYear = 0;
+    if(left.year !== null && left.year !== undefined) {
+        leftYear = left.year;
+    }
+
+    if(rightYear !== leftYear) {
+        return rightYear - leftYear;
+    }
+
+    return left.name.localeCompare(right.name);
 }
 
 async function handleRequest(req, res, db) {
@@ -377,9 +437,15 @@ async function handleRequest(req, res, db) {
         res.statusCode = 200;
         res.setHeader("Content-Type", "application/json");
 
+        const sortedGenres = Array.from(genreList);
+        sortedGenres.sort((left, right) => left.localeCompare(right));
+
+        const sortedActors = Array.from(actorList);
+        sortedActors.sort((left, right) => left.localeCompare(right));
+
         return res.end(JSON.stringify({
-            genres: [...genreList].sort((left, right) => left.localeCompare(right)),
-            actors: [...actorList].sort((left, right) => left.localeCompare(right))
+            genres: sortedGenres,
+            actors: sortedActors
         }));
     }
 
@@ -468,20 +534,33 @@ async function handleRequest(req, res, db) {
                     }
                 ]).toArray();
 
-                const filteredMovies = aggregatedMovies
-                    .filter((movie) => movieMatchesChatPreferences(movie, preferences))
-                    .sort(sortChatMovies);
+                const filteredMovies = [];
+
+                for(const movie of aggregatedMovies) {
+                    if(movieMatchesChatPreferences(movie, preferences)) {
+                        filteredMovies.push(movie);
+                    }
+                }
+
+                filteredMovies.sort(sortChatMovies);
 
                 const totalMatches = filteredMovies.length;
-                const movies = filteredMovies.slice(0, 4).map((movie) => ({
-                    _id: movie._id,
-                    normalized_id: movie.normalized_id,
-                    name: movie.name,
-                    year: movie.year,
-                    genre: movie.genre,
-                    rating: movie.rating,
-                    bechdel_score: movie.bechdel_score
-                }));
+                const movies = [];
+                const movieLimit = Math.min(filteredMovies.length, 4);
+
+                for(let index = 0; index < movieLimit; index += 1) {
+                    const movie = filteredMovies[index];
+
+                    movies.push({
+                        _id: movie._id,
+                        normalized_id: movie.normalized_id,
+                        name: movie.name,
+                        year: movie.year,
+                        genre: movie.genre,
+                        rating: movie.rating,
+                        bechdel_score: movie.bechdel_score
+                    });
+                }
 
                 res.statusCode = 200;
                 res.setHeader("Content-Type", "application/json");

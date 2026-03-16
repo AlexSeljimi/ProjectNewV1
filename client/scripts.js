@@ -6,6 +6,15 @@ let debounceTimer = null;
 
 const API_BASE = "http://127.0.0.1:3000";
 
+function hideSearchResults() {
+  if(!resultsDropdown) {
+    return;
+  }
+
+  resultsDropdown.innerHTML = "";
+  resultsDropdown.style.display = "none";
+}
+
 if(searchInput && resultsDropdown){
 
   searchInput.addEventListener("input", async () => {
@@ -15,8 +24,7 @@ if(searchInput && resultsDropdown){
 
       debounceTimer = setTimeout(async () => {
           if(query.length < 3){
-              resultsDropdown.innerHTML = "";
-              resultsDropdown.style.display = "none";
+              hideSearchResults();
               return;
           }
           try {
@@ -24,8 +32,7 @@ if(searchInput && resultsDropdown){
               const response = await fetch(url);
 
               if(!response.ok){
-                  resultsDropdown.innerHTML = "";
-                  resultsDropdown.style.display = "none";
+                  hideSearchResults();
                   return;
               }
 
@@ -34,8 +41,7 @@ if(searchInput && resultsDropdown){
 
           } catch(err){
               console.error(err);
-              resultsDropdown.innerHTML = "";
-              resultsDropdown.style.display = "none";
+              hideSearchResults();
           }
       }, 200);
 
@@ -44,6 +50,10 @@ if(searchInput && resultsDropdown){
 }
 
 function renderDropdown(movies){
+    if(!resultsDropdown) {
+        return;
+    }
+
     resultsDropdown.innerHTML = "";
 
     if(!movies || movies.length === 0){
@@ -51,29 +61,32 @@ function renderDropdown(movies){
         return;
     }
 
-    movies.forEach((movie) => {
-
+    for(const movie of movies) {
         const item = document.createElement("div");
         item.classList.add("dropdown-item");
         
         item.textContent = `${movie.name} (${movie.year})`;
 
         item.addEventListener("click", () => {
-
             // Navigate to movie-site
             window.location.href = `movie.html?id=${movie._id}`;
         });
+
         resultsDropdown.appendChild(item);
-    });
+    }
 
     resultsDropdown.style.display = "block";
 }
 
 document.addEventListener("click", (e) => {
+    if(!resultsDropdown) {
+        return;
+    }
+
     if(!resultsDropdown.contains(e.target) && e.target !== searchInput){
         resultsDropdown.style.display = "none";
     }
-})
+});
 
 /* ========= Menu dropdown =========
    - Dropdown is a normal DOM element
@@ -83,24 +96,33 @@ document.addEventListener("click", (e) => {
 */
 
 function showDropdown(el) {
-  if (!el) return;
+  if(!el) {
+    return;
+  }
+
   el.style.display = "block";
 }
 
 function hideDropdown(el) {
-  if (!el) return;
+  if(!el) {
+    return;
+  }
+
   el.style.display = "none";
 }
 
 function clearDropdown(el) {
-  if (!el) return;
+  if(!el) {
+    return;
+  }
+
   el.innerHTML = "";
 }
 
 function renderMenuDropdown(menuDropdownEl, items) {
   clearDropdown(menuDropdownEl);
 
-  items.forEach((item) => {
+  for(const item of items) {
     const row = document.createElement("div");
     row.className = "dropdown-item";
     row.tabIndex = 0; // enable keyboard focus
@@ -118,11 +140,13 @@ function renderMenuDropdown(menuDropdownEl, items) {
     });
 
     menuDropdownEl.appendChild(row);
-  });
+  }
 }
 
 function setupMenuDropdown(menuBtn, menuDropdownEl, items) {
-  if (!menuBtn || !menuDropdownEl) return;
+  if(!menuBtn || !menuDropdownEl) {
+    return;
+  }
 
   // Start hidden (match search dropdown behavior)
   hideDropdown(menuDropdownEl);
@@ -135,8 +159,11 @@ function setupMenuDropdown(menuBtn, menuDropdownEl, items) {
     e.stopPropagation();
 
     const isOpen = menuDropdownEl.style.display === "block";
-    if (isOpen) hideDropdown(menuDropdownEl);
-    else showDropdown(menuDropdownEl);
+    if(isOpen) {
+      hideDropdown(menuDropdownEl);
+    } else {
+      showDropdown(menuDropdownEl);
+    }
   });
 
   // Prevent clicks inside dropdown from bubbling to document (so it doesn’t auto-close)
@@ -149,36 +176,54 @@ function setupMenuDropdown(menuBtn, menuDropdownEl, items) {
     const clickedInside =
       menuDropdownEl.contains(e.target) || menuBtn.contains(e.target);
 
-    if (!clickedInside) hideDropdown(menuDropdownEl);
+    if(!clickedInside) {
+      hideDropdown(menuDropdownEl);
+    }
   });
 
   // Close on Escape
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") hideDropdown(menuDropdownEl);
+    if(e.key === "Escape") {
+      hideDropdown(menuDropdownEl);
+    }
   });
 
   // Optional keyboard navigation when open
   document.addEventListener("keydown", (e) => {
-    if (menuDropdownEl.style.display !== "block") return;
+    if(menuDropdownEl.style.display !== "block") {
+      return;
+    }
 
     const rows = Array.from(menuDropdownEl.querySelectorAll(".dropdown-item"));
-    if (rows.length === 0) return;
+    if(rows.length === 0) {
+      return;
+    }
 
     const activeIndex = rows.findIndex((r) => r === document.activeElement);
 
-    if (e.key === "ArrowDown") {
+    if(e.key === "ArrowDown") {
       e.preventDefault();
-      const next = activeIndex < 0 ? 0 : Math.min(activeIndex + 1, rows.length - 1);
+      let next = 0;
+
+      if(activeIndex >= 0) {
+        next = Math.min(activeIndex + 1, rows.length - 1);
+      }
+
       rows[next].focus();
     }
 
-    if (e.key === "ArrowUp") {
+    if(e.key === "ArrowUp") {
       e.preventDefault();
-      const prev = activeIndex < 0 ? rows.length - 1 : Math.max(activeIndex - 1, 0);
+      let prev = rows.length - 1;
+
+      if(activeIndex >= 0) {
+        prev = Math.max(activeIndex - 1, 0);
+      }
+
       rows[prev].focus();
     }
 
-    if (e.key === "Enter" && activeIndex >= 0) {
+    if(e.key === "Enter" && activeIndex >= 0) {
       e.preventDefault();
       rows[activeIndex].click();
     }
@@ -202,7 +247,9 @@ document.addEventListener("DOMContentLoaded", initMenuDropdown);
 async function loadRecommendations(){
 
   const track = document.getElementById("recommendationTrack");
-  if(!track) return;
+  if(!track) {
+    return;
+  }
 
   try {
     const response = await fetch(`${API_BASE}/movies`);
@@ -210,7 +257,7 @@ async function loadRecommendations(){
 
     track.innerHTML = "";
 
-    movies.forEach((movie) => {
+    for(const movie of movies) {
       const container = document.createElement("div");
       container.classList.add("movie-slide");
 
@@ -234,11 +281,10 @@ async function loadRecommendations(){
       });
 
       track.appendChild(container);
-    
-    });
+    }
 
     // Duplicate trick for infinite slideshow action event
-    movies.forEach((movie) => {
+    for(const movie of movies) {
       const container = document.createElement("div");
       container.classList.add("movie-slide");
 
@@ -260,7 +306,7 @@ async function loadRecommendations(){
       });
 
       track.appendChild(container);
-    });
+    }
 
   } catch(err){
     console.error("Failed to load recommendations", err);

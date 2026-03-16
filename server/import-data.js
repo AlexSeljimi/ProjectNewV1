@@ -21,6 +21,16 @@ const dbName = "tnm121-project";
 const dbCollectionName_ActorInfo = "actorinfo";
 const dbCollectionName_bechdel = "bechdel";
 const dbCollectionName_imdb = "imdb";
+
+function writeImportError(fileName, error, label) {
+    fs.writeFile(fileName, error.toString(), (err) => {
+        if(err) {
+            console.log("Could not write error log to file for " + label + ".");
+        } else {
+            console.log("Error log written to file for " + label + ".");
+        }
+    });
+}
  
 // helper function (for use as callback), closing an established (active) connection to the MongoDB server
 function closeDbConnection(){
@@ -66,31 +76,26 @@ async function performImdbDataImport(){
  
 // PERFORM THE DATA IMPORT
 // (sequentially, i.e., import the second dataset only after the first one has finished, and so on)
-performActorInfoDataImport()
-.catch((error) => {
-    fs.writeFile("./artistinfo-import-error.txt", error.toString(), (err) => {
-        if(err) console.log("Could not write error log to file for Actor Info data.");
-        else console.log("Error log written to file for Actor Info data.");
-    });
-})
-.finally(() => {
-    performBechdelDataImport()
-    .catch((error) => {
-        fs.writeFile("./bechdel-import-error.txt", error.toString(), (err) => {
-            if(err) console.log("Could not write error log to file for Bechdel data.");
-            else console.log("Error log written to file for Bechdel data.");
-        });
-    })
-    .finally(() => {
-        performImdbDataImport()
-        .catch((error) => {
-            fs.writeFile("./imdb-import-error.txt", error.toString(), (err) => {
-                if(err) console.log("Could not write error log to file for IMDb data.");
-                else console.log("Error log written to file for IMDb data.");
-            });
-        })
-        .finally(() => {
-            closeDbConnection();
-        });
-    });
-});
+async function importAllData() {
+    try {
+        await performActorInfoDataImport();
+    } catch (error) {
+        writeImportError("./artistinfo-import-error.txt", error, "Actor Info data");
+    }
+
+    try {
+        await performBechdelDataImport();
+    } catch (error) {
+        writeImportError("./bechdel-import-error.txt", error, "Bechdel data");
+    }
+
+    try {
+        await performImdbDataImport();
+    } catch (error) {
+        writeImportError("./imdb-import-error.txt", error, "IMDb data");
+    }
+
+    closeDbConnection();
+}
+
+importAllData();
