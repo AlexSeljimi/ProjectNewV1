@@ -45,6 +45,32 @@ function parseYearNumber(value) {
     return number;
 }
 
+function normalizeStringArray(values) {
+    if(!Array.isArray(values)) {
+        return [];
+    }
+
+    const normalized = [];
+    const seen = new Set();
+
+    for(const value of values) {
+        if(typeof value !== "string") {
+            continue;
+        }
+
+        const trimmed = value.trim();
+
+        if(!trimmed || seen.has(trimmed)) {
+            continue;
+        }
+
+        seen.add(trimmed);
+        normalized.push(trimmed);
+    }
+
+    return normalized;
+}
+
 function parseRuntimeMinutes(runtime) {
     if(typeof runtime !== "string") {
         return null;
@@ -57,7 +83,9 @@ function parseRuntimeMinutes(runtime) {
 function normalizeChatPreferences(preferences = {}) {
     const normalized = {
         genre: null,
+        excludedGenres: [],
         actor: null,
+        excludedActors: [],
         rating: null,
         runtimeMinMinutes: null,
         runtimeMaxMinutes: null,
@@ -74,6 +102,11 @@ function normalizeChatPreferences(preferences = {}) {
     if(typeof preferences.actor === "string" && preferences.actor.trim()) {
         normalized.actor = preferences.actor.trim();
     }
+
+    normalized.excludedGenres = normalizeStringArray(preferences.excludedGenres)
+        .filter((genre) => genre !== normalized.genre);
+    normalized.excludedActors = normalizeStringArray(preferences.excludedActors)
+        .filter((actor) => actor !== normalized.actor);
 
     normalized.rating = clampNumber(parsePositiveNumber(preferences.rating), 0, 10);
     normalized.runtimeMinMinutes = parsePositiveNumber(preferences.runtimeMinMinutes);
@@ -350,12 +383,28 @@ async function handleRequest(req, res, db) {
 
                 const query = {};
 
-                if(preferences.genre) {
-                    query.genre = { $in: [preferences.genre] };
+                if(preferences.genre || preferences.excludedGenres.length > 0) {
+                    query.genre = {};
+
+                    if(preferences.genre) {
+                        query.genre.$in = [preferences.genre];
+                    }
+
+                    if(preferences.excludedGenres.length > 0) {
+                        query.genre.$nin = preferences.excludedGenres;
+                    }
                 }
 
-                if(preferences.actor) {
-                    query.star = { $in: [preferences.actor] };
+                if(preferences.actor || preferences.excludedActors.length > 0) {
+                    query.star = {};
+
+                    if(preferences.actor) {
+                        query.star.$in = [preferences.actor];
+                    }
+
+                    if(preferences.excludedActors.length > 0) {
+                        query.star.$nin = preferences.excludedActors;
+                    }
                 }
 
                 if(preferences.rating !== null) {
