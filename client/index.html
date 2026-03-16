@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>FilmScope</title>
+    <meta name="author" content="AS, LB, WH, JM, JR ">
+    <meta name="description"
+        content="FilmScope is an interactive web application for exploring movies and analyzing gender representation through IMDb data and the Bechdel Test.">
+    <link rel="stylesheet" href="styles.css">
+    <script src="scripts.js" defer></script>
+    <script src="chat.js" defer></script>
+
+    <link rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0&icon_names=search">
+    <link rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0&icon_names=menu">
+</head>
+
+<body>
+    <div class="hero">
+        <div class="task-bar">
+
+            <div class="left">
+                <a href="index.html">
+                    <img id="logo-image" src="media/logo.png" alt="logo">
+                </a>
+            </div>
+
+            <div class="center">
+                <div class="search-wrapper">
+                    <span class="search-icon"><span class="material-symbols-outlined"></span></span>
+                    <input type="text" id="searchInput" placeholder="Search for a movie...">
+                    <div id="resultsDropdown"></div>
+                </div>
+            </div>
+
+            <div class="right">
+                <div class="menu-wrapper">
+                    <button class="menu-btn" type="button">
+                        <span class="material-symbols-outlined">menu</span>
+                    </button>
+
+                    <div id="menuDropdown" class="dropdown"></div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <div class="recommendation-section">
+        <h2>Recommendation for you</h2>
+        <div class="marquee"> 
+            <div class="marquee-track" id="recommendationTrack"></div>
+        </div>
+    </div>
+
+
+    <div class="chat-button-wrapper">
+        <a href="#chat-section" class="chat-button">Ask the Movie Assistant</a>
+    </div>
+
+    <section id="chat-section">
+        <h1>Movie Assistant</h1>
+        <div id="chat-container"></div>
+
+        <div class="chat-input">
+            <input id="chatInput" placeholder="Example: action movie under 2 hours with Tom Cruise">
+            <button id="sendChat">Send</button>
+        </div>
+        
+    </section>
+
+
+</body>
+
+</html>
