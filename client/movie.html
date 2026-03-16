@@ -2,10 +2,10 @@
 <html lang="en">
     <head>
         <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>FilmScope</title>
         <link rel="stylesheet" href="styles.css">
-        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0&icon_names=search" />
-        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0&icon_names=menu" />
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0&icon_names=menu">
         <script src="scripts.js" defer></script>
         <script src="movie.js" defer></script>
     </head>
@@ -22,8 +22,8 @@
                 <div class="center">
                     <div class="search-wrapper">
                         <span class="search-icon"><span class="material-symbols-outlined"></span></span>
-                        <input type="text" id="searchInput" placeholder="Search for a movie...">
-                        <div id="resultsDropdown"></div>
+                        <input type="text" id="searchInput" aria-label="Search for a movie" placeholder="Search for a movie...">
+                        <div id="resultsDropdown" class="dropdown"></div>
                     </div>
                 </div>
 
@@ -36,37 +36,41 @@
                         <div id="menuDropdown" class="dropdown"></div>
                     </div>
                 </div>
-
-            </div>
-    </div>
-        <div class="movie-container">
-            <div class="poster-section">
-                <img id="poster" alt="movie image">
-            </div>
-        
-            <div class="info-section">
-                <h1 id="title">No title</h1>
-        
-                <div class="meta-row">
-                    <span id="year"></span>
-                    <span id="genre"></span>
-                    <span id="length"></span>
-                </div>
-        
-                <div class="ratings">
-                    <p><strong>IMDb:</strong> <span id="rating"></span></p>
-                    <p><strong>Bechdel:</strong> <span id="bechdel"></span></p>
-                </div>
-        
-                <p id="description"></p>
-        
-                <h3>Director</h3>
-                <ul id="director-list"></ul>
-        
-                <h3>Actors</h3>
-                <ul id="actors-list"></ul>
-        
             </div>
         </div>
+
+        <main class="page-shell page-main">
+            <div class="movie-container section-panel">
+                <div class="poster-section">
+                    <img id="poster" src="" alt="movie image">
+                </div>
+
+                <div class="info-section">
+                    <p class="section-kicker detail-kicker">Movie details</p>
+                    <h1 id="title">No title</h1>
+                    <p class="detail-intro">Explore the key facts, summary, cast, and Bechdel context for this title.</p>
+
+                    <div class="meta-row">
+                        <span id="year"></span>
+                        <span id="genre"></span>
+                        <span id="length"></span>
+                    </div>
+
+                    <div class="ratings">
+                        <p class="detail-pill"><strong>IMDb:</strong> <span id="rating"></span></p>
+                        <p class="detail-pill"><strong>Bechdel:</strong> <span id="bechdel"></span></p>
+                    </div>
+
+                    <p id="description"></p>
+
+                    <h3>Director</h3>
+                    <ul id="director-list"></ul>
+
+                    <h3>Actors</h3>
+                    <ul id="actors-list"></ul>
+
+                </div>
+            </div>
+        </main>
     </body>
 </html>

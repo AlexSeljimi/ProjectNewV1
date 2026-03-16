@@ -1,8 +1,12 @@
 const input = document.getElementById("chatInput");
 const sendButton = document.getElementById("sendChat");
 const chatContainer = document.getElementById("chat-container");
+const assistantFiltersContainer = document.getElementById("assistantFilters");
+const assistantStatusElement = document.getElementById("assistantStatus");
+const resetChatButton = document.getElementById("resetChat");
 
 const CHAT_RESULTS_THRESHOLD = 12;
+const OPENING_MESSAGE = "Hello! I can help you find a movie. What are you interested in?";
 
 const RAW_GENRE_ALIASES = [
     { phrase: "science fiction", genre: "Sci-Fi" },
@@ -64,11 +68,16 @@ let typingBubble = null;
 const chatDataPromise = loadChatData();
 
 let chatState = createInitialChatState();
+let assistantViewState = createInitialAssistantViewState();
 
 sendButton.addEventListener("click", sendPrompt);
 input.addEventListener("keydown", (event) => {
     if(event.key === "Enter") sendPrompt();
 });
+
+if(resetChatButton) {
+    resetChatButton.addEventListener("click", resetAssistantFromButton);
+}
 
 function createGenreAliases() {
     const aliases = [];
@@ -155,8 +164,46 @@ function createInitialChatState() {
     };
 }
 
+function createInitialAssistantViewState() {
+    return {
+        preferences: createEmptyPreferences(),
+        statusText: "Start with a genre, actor, year, or mood.",
+        statusTone: "idle"
+    };
+}
+
 function resetConversation() {
     chatState = createInitialChatState();
+}
+
+function cloneArray(values) {
+    const copiedValues = [];
+
+    if(!Array.isArray(values)) {
+        return copiedValues;
+    }
+
+    for(const value of values) {
+        copiedValues.push(value);
+    }
+
+    return copiedValues;
+}
+
+function clonePreferences(preferences) {
+    return {
+        genre: preferences.genre,
+        requiredGenres: cloneArray(preferences.requiredGenres),
+        excludedGenres: cloneArray(preferences.excludedGenres),
+        actor: preferences.actor,
+        excludedActors: cloneArray(preferences.excludedActors),
+        rating: preferences.rating,
+        runtimeMinMinutes: preferences.runtimeMinMinutes,
+        runtimeMaxMinutes: preferences.runtimeMaxMinutes,
+        bechdelMin: preferences.bechdelMin,
+        yearMin: preferences.yearMin,
+        yearMax: preferences.yearMax
+    };
 }
 
 function normalizeText(value) {
@@ -398,6 +445,215 @@ function hasAnyCriteria(preferences) {
     }
 
     return false;
+}
+
+function getSlotDisplayName(slot) {
+    if(slot === "genre") {
+        return "genre";
+    }
+
+    if(slot === "actor") {
+        return "actor";
+    }
+
+    if(slot === "rating") {
+        return "IMDb rating";
+    }
+
+    if(slot === "runtime") {
+        return "runtime";
+    }
+
+    if(slot === "year") {
+        return "release year";
+    }
+
+    if(slot === "bechdel") {
+        return "Bechdel score";
+    }
+
+    return "details";
+}
+
+function formatRuntimeFilter(preferences) {
+    if(preferences.runtimeMinMinutes !== null && preferences.runtimeMaxMinutes !== null) {
+        return `Runtime: ${preferences.runtimeMinMinutes}-${preferences.runtimeMaxMinutes} min`;
+    }
+
+    if(preferences.runtimeMinMinutes !== null) {
+        return `Runtime: ${preferences.runtimeMinMinutes}+ min`;
+    }
+
+    if(preferences.runtimeMaxMinutes !== null) {
+        return `Runtime: up to ${preferences.runtimeMaxMinutes} min`;
+    }
+
+    return null;
+}
+
+function formatYearFilter(preferences) {
+    if(preferences.yearMin !== null && preferences.yearMax !== null) {
+        if(preferences.yearMin === preferences.yearMax) {
+            return `Year: ${preferences.yearMin}`;
+        }
+
+        return `Years: ${preferences.yearMin}-${preferences.yearMax}`;
+    }
+
+    if(preferences.yearMin !== null) {
+        return `Year: ${preferences.yearMin}+`;
+    }
+
+    if(preferences.yearMax !== null) {
+        return `Year: up to ${preferences.yearMax}`;
+    }
+
+    return null;
+}
+
+function formatBechdelFilter(preferences) {
+    if(preferences.bechdelMin === null) {
+        return null;
+    }
+
+    return `Bechdel: ${preferences.bechdelMin}+`;
+}
+
+function buildAssistantFilterDescriptors(preferences) {
+    const descriptors = [];
+    const requiredGenres = getRequiredGenres(preferences);
+
+    if(requiredGenres.length === 1) {
+        descriptors.push({
+            label: `Genre: ${requiredGenres[0]}`,
+            isNegative: false
+        });
+    }
+
+    if(requiredGenres.length > 1) {
+        descriptors.push({
+            label: `Genres: ${requiredGenres.join(" + ")}`,
+            isNegative: false
+        });
+    }
+
+    for(const genre of preferences.excludedGenres) {
+        descriptors.push({
+            label: `Not ${genre}`,
+            isNegative: true
+        });
+    }
+
+    if(preferences.actor) {
+        descriptors.push({
+            label: `Actor: ${preferences.actor}`,
+            isNegative: false
+        });
+    }
+
+    for(const actor of preferences.excludedActors) {
+        descriptors.push({
+            label: `Without ${actor}`,
+            isNegative: true
+        });
+    }
+
+    if(preferences.rating !== null) {
+        descriptors.push({
+            label: `IMDb: ${preferences.rating}+`,
+            isNegative: false
+        });
+    }
+
+    const runtimeLabel = formatRuntimeFilter(preferences);
+    if(runtimeLabel) {
+        descriptors.push({
+            label: runtimeLabel,
+            isNegative: false
+        });
+    }
+
+    const yearLabel = formatYearFilter(preferences);
+    if(yearLabel) {
+        descriptors.push({
+            label: yearLabel,
+            isNegative: false
+        });
+    }
+
+    const bechdelLabel = formatBechdelFilter(preferences);
+    if(bechdelLabel) {
+        descriptors.push({
+            label: bechdelLabel,
+            isNegative: false
+        });
+    }
+
+    return descriptors;
+}
+
+function renderAssistantState() {
+    if(!assistantFiltersContainer || !assistantStatusElement) {
+        return;
+    }
+
+    assistantStatusElement.textContent = assistantViewState.statusText;
+    assistantStatusElement.className = "assistant-status";
+    assistantStatusElement.classList.add(`is-${assistantViewState.statusTone}`);
+
+    assistantFiltersContainer.innerHTML = "";
+
+    const descriptors = buildAssistantFilterDescriptors(assistantViewState.preferences);
+
+    if(descriptors.length === 0) {
+        const emptyState = document.createElement("span");
+        emptyState.className = "assistant-filter-empty";
+        emptyState.textContent = "No filters yet. Try a genre, actor, year, rating, runtime, or Bechdel preference.";
+        assistantFiltersContainer.appendChild(emptyState);
+        return;
+    }
+
+    for(const descriptor of descriptors) {
+        const chip = document.createElement("span");
+        chip.className = "assistant-filter-chip";
+
+        if(descriptor.isNegative) {
+            chip.classList.add("is-negative");
+        }
+
+        chip.textContent = descriptor.label;
+        assistantFiltersContainer.appendChild(chip);
+    }
+}
+
+function setAssistantViewState(preferences, statusText, statusTone) {
+    assistantViewState = {
+        preferences: clonePreferences(preferences),
+        statusText: statusText,
+        statusTone: statusTone
+    };
+
+    renderAssistantState();
+}
+
+function clearChatTranscript() {
+    hideTyping();
+
+    if(chatContainer) {
+        chatContainer.innerHTML = "";
+    }
+}
+
+async function resetAssistantFromButton() {
+    resetConversation();
+    assistantViewState = createInitialAssistantViewState();
+    renderAssistantState();
+    clearChatTranscript();
+    await addBotMessage(OPENING_MESSAGE, false);
+
+    if(input) {
+        input.focus();
+    }
 }
 
 function parseYearValue(value) {
@@ -1340,19 +1596,58 @@ function addUserMessage(message) {
     chatContainer.scrollTop = chatContainer.scrollHeight;
 }
 
-async function addBotMessage(text) {
-    showTyping();
-
-    await new Promise((resolve) => setTimeout(resolve, 900));
-
-    hideTyping();
-
+function appendBotMessage(text) {
     const bubble = document.createElement("div");
     bubble.className = "chat-message";
     bubble.textContent = text;
 
     chatContainer.appendChild(bubble);
     chatContainer.scrollTop = chatContainer.scrollHeight;
+}
+
+async function addBotMessage(text, shouldShowTyping = true) {
+    if(shouldShowTyping) {
+        showTyping();
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        hideTyping();
+    }
+
+    appendBotMessage(text);
+}
+
+function getMovieGenreSummary(movie) {
+    if(!Array.isArray(movie.genre) || movie.genre.length === 0) {
+        return "Genre unavailable";
+    }
+
+    const previewGenres = [];
+    const maxGenres = Math.min(movie.genre.length, 2);
+
+    for(let index = 0; index < maxGenres; index += 1) {
+        previewGenres.push(movie.genre[index]);
+    }
+
+    if(movie.genre.length > 2) {
+        return `${previewGenres.join(" • ")} +${movie.genre.length - 2}`;
+    }
+
+    return previewGenres.join(" • ");
+}
+
+function getMovieRatingLabel(movie) {
+    if(movie.rating === null || movie.rating === undefined) {
+        return "IMDb N/A";
+    }
+
+    return `IMDb ${movie.rating}`;
+}
+
+function getMovieBechdelLabel(movie) {
+    if(movie.bechdel_score === null || movie.bechdel_score === undefined) {
+        return "Bechdel N/A";
+    }
+
+    return `Bechdel ${movie.bechdel_score}`;
 }
 
 async function showMovieResults(movies, totalMatches) {
@@ -1384,26 +1679,60 @@ async function showMovieResults(movies, totalMatches) {
     const container = document.createElement("div");
     container.className = "chat-response";
 
-    movies.forEach((movie) => {
+    for(const movie of movies) {
         const card = document.createElement("div");
         card.className = "chat-movie";
+        card.tabIndex = 0;
 
         const img = document.createElement("img");
         img.src = `${API_BASE}/image/${movie.normalized_id}`;
         img.alt = movie.name;
 
         const title = document.createElement("p");
+        title.className = "chat-movie-title";
         title.textContent = `${movie.name} (${movie.year})`;
+
+        const meta = document.createElement("p");
+        meta.className = "chat-movie-meta";
+        meta.textContent = getMovieGenreSummary(movie);
+
+        const badges = document.createElement("div");
+        badges.className = "chat-movie-badges";
+
+        const ratingBadge = document.createElement("span");
+        ratingBadge.className = "chat-movie-badge";
+        ratingBadge.textContent = getMovieRatingLabel(movie);
+
+        const bechdelBadge = document.createElement("span");
+        bechdelBadge.className = "chat-movie-badge";
+
+        if(movie.bechdel_score === null || movie.bechdel_score === undefined) {
+            bechdelBadge.classList.add("is-muted");
+        }
+
+        bechdelBadge.textContent = getMovieBechdelLabel(movie);
+
+        badges.appendChild(ratingBadge);
+        badges.appendChild(bechdelBadge);
 
         card.appendChild(img);
         card.appendChild(title);
+        card.appendChild(meta);
+        card.appendChild(badges);
 
         card.addEventListener("click", () => {
             window.location.href = `movie.html?id=${movie._id}`;
         });
 
+        card.addEventListener("keydown", (event) => {
+            if(event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                window.location.href = `movie.html?id=${movie._id}`;
+            }
+        });
+
         container.appendChild(card);
-    });
+    }
 
     chatContainer.appendChild(container);
     chatContainer.scrollTop = chatContainer.scrollHeight;
@@ -1442,6 +1771,8 @@ async function fetchMovies() {
 async function handleConversation(message) {
     if(isResetCommand(message)) {
         resetConversation();
+        assistantViewState = createInitialAssistantViewState();
+        renderAssistantState();
         await addBotMessage("All right, let's start over. What are you interested in?");
         return;
     }
@@ -1451,6 +1782,11 @@ async function handleConversation(message) {
     if(parseResult.conflict) {
         chatState.pendingSlot = parseResult.conflict.slot;
         chatState.pendingSlotMode = "clarify";
+        setAssistantViewState(
+            chatState.preferences,
+            `I need a clearer ${getSlotDisplayName(parseResult.conflict.slot)} preference before I keep refining.`,
+            "warning"
+        );
         await addBotMessage(buildConflictMessage(parseResult.conflict));
         return;
     }
@@ -1461,6 +1797,11 @@ async function handleConversation(message) {
         !parseResult.recognizedSlots.has(chatState.pendingSlot) &&
         !parseResult.skippedPendingSlot
     ) {
+        setAssistantViewState(
+            chatState.preferences,
+            `Still refining. Tell me more about ${getSlotDisplayName(chatState.pendingSlot)}.`,
+            "refining"
+        );
         await addBotMessage(getFallbackPrompt(chatState.pendingSlot));
         return;
     }
@@ -1468,21 +1809,39 @@ async function handleConversation(message) {
     if(!hasAnyCriteria(chatState.preferences)) {
         chatState.pendingSlot = "genre";
         chatState.pendingSlotMode = "narrow";
+        assistantViewState = createInitialAssistantViewState();
+        renderAssistantState();
         await addBotMessage("Tell me a genre or an actor you want, and I'll narrow it down.");
         return;
     }
 
     let result;
 
+    setAssistantViewState(
+        chatState.preferences,
+        "Checking those filters against the movie list.",
+        "refining"
+    );
+
     try {
         result = await fetchMovies();
     } catch (error) {
         console.error("Failed to fetch chat matches", error);
+        setAssistantViewState(
+            chatState.preferences,
+            "I ran into a problem while looking for matches. Please try again.",
+            "error"
+        );
         await addBotMessage("I ran into a problem while looking for matches. Please try again.");
         return;
     }
 
     if(result.error) {
+        setAssistantViewState(
+            chatState.preferences,
+            "I ran into a problem while looking for matches. Please try again.",
+            "error"
+        );
         await addBotMessage("I ran into a problem while looking for matches. Please try again.");
         return;
     }
@@ -1491,11 +1850,23 @@ async function handleConversation(message) {
         const relaxationSlot = chooseRelaxationSlot(parseResult.changedSlots);
         chatState.pendingSlot = relaxationSlot;
         chatState.pendingSlotMode = "relax";
+        setAssistantViewState(
+            chatState.preferences,
+            `No matches yet. The assistant is helping you relax ${getSlotDisplayName(relaxationSlot)}.`,
+            "warning"
+        );
         await addBotMessage(buildNoResultsMessage(relaxationSlot));
         return;
     }
 
     if(result.totalMatches <= CHAT_RESULTS_THRESHOLD) {
+        let readyText = `Recommendations ready. ${result.totalMatches} matches found.`;
+
+        if(result.totalMatches === 1) {
+            readyText = "Recommendations ready. 1 match found.";
+        }
+
+        setAssistantViewState(chatState.preferences, readyText, "ready");
         await showMovieResults(result.movies, result.totalMatches);
         resetConversation();
         return;
@@ -1506,10 +1877,20 @@ async function handleConversation(message) {
     if(nextQuestion) {
         chatState.pendingSlot = nextQuestion.slot;
         chatState.pendingSlotMode = "narrow";
+        setAssistantViewState(
+            chatState.preferences,
+            `Still refining. The assistant is asking about ${getSlotDisplayName(nextQuestion.slot)}.`,
+            "refining"
+        );
         await addBotMessage(nextQuestion.text);
         return;
     }
 
+    setAssistantViewState(
+        chatState.preferences,
+        `Recommendations ready. ${result.totalMatches} matches found.`,
+        "ready"
+    );
     await showMovieResults(result.movies, result.totalMatches);
     resetConversation();
 }
@@ -1535,4 +1916,5 @@ function hideTyping() {
     }
 }
 
-addBotMessage("Hello! I can help you find a movie. What are you interested in?");
+renderAssistantState();
+addBotMessage(OPENING_MESSAGE, false);
