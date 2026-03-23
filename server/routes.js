@@ -1,17 +1,22 @@
-const fs = require("node:fs");
-const path = require("node:path");
+const fs = require("node:fs"); // Used to read files
+const path = require("node:path"); // Used for filepath
 
+// Function for checking if given number from user is a positive number
 function parsePositiveNumber(value) {
+    // Check if the value is missing
     if(value === null || value === undefined) {
         return null;
     }
 
+    // Check if the value is a empty string
     if(typeof value === "string" && value.trim() === "") {
         return null;
     }
 
+    // Convert the input value to a number
     const number = Number(value);
 
+    // Return null if the number is not a valid number
     if(!Number.isFinite(number) || number < 0) {
         return null;
     }
@@ -19,7 +24,8 @@ function parsePositiveNumber(value) {
     return number;
 }
 
-function clampNumber(value, min, max) {
+// Limits a number so that it cannot be under min or over max
+function limitNumberToRange(value, min, max) {
     if(value === null) {
         return null;
     }
@@ -27,7 +33,8 @@ function clampNumber(value, min, max) {
     return Math.max(min, Math.min(max, value));
 }
 
-function parseYearNumber(value) {
+// Checks if the given year from the user is within the valid range and is a valid number
+function validateYear(value) {
     if(value === null || value === undefined) {
         return null;
     }
@@ -38,20 +45,25 @@ function parseYearNumber(value) {
 
     const number = Number(value);
 
+    // Not older than 1800 and not newer than 2100
     if(!Number.isInteger(number) || number < 1800 || number > 2100) {
         return null;
     }
 
     return number;
 }
-
-function normalizeStringArray(values) {
+// Trims a array of strings
+// Removes empty whitespace
+// Removes non string values
+// Removes empty values from user input
+// Removes duplicates
+function cleanStringArray(values) {
     if(!Array.isArray(values)) {
         return [];
     }
 
-    const normalized = [];
-    const seen = new Set();
+    const normalized = []; // Result array
+    const seen = new Set(); // Is used to track duplicates
 
     for(const value of values) {
         if(typeof value !== "string") {
@@ -60,6 +72,7 @@ function normalizeStringArray(values) {
 
         const trimmed = value.trim();
 
+        // Skip empty strings and duplicates
         if(!trimmed || seen.has(trimmed)) {
             continue;
         }
@@ -70,9 +83,10 @@ function normalizeStringArray(values) {
 
     return normalized;
 }
-
-function getNormalizedRequiredGenres(preferences) {
-    const requiredGenres = normalizeStringArray(preferences.requiredGenres);
+// Function for returning a clean array that later can be used for the chat preferences
+// It supports both when a single genre is provided as a string and when multiple genres are provided as an array, it converts them into a array in both cases
+function getSelectedGenres(preferences) {
+    const requiredGenres = cleanStringArray(preferences.requiredGenres);
 
     if(requiredGenres.length > 0) {
         return requiredGenres;
@@ -85,7 +99,8 @@ function getNormalizedRequiredGenres(preferences) {
     return [];
 }
 
-function parseRuntimeMinutes(runtime) {
+// Function for extracting runtime minutes from a string like "50 min"
+function extractRuntimeMinutes(runtime) {
     if(typeof runtime !== "string") {
         return null;
     }
@@ -99,6 +114,8 @@ function parseRuntimeMinutes(runtime) {
     return null;
 }
 
+// Function for validating user preferences entered by the user
+// It ensures that all the preferences are safe, valid and in the correct format before they are used for database filtering
 function normalizeChatPreferences(preferences = {}) {
     const normalized = {
         genre: null,
@@ -115,7 +132,7 @@ function normalizeChatPreferences(preferences = {}) {
         yearMax: null
     };
 
-    normalized.requiredGenres = getNormalizedRequiredGenres(preferences);
+    normalized.requiredGenres = getSelectedGenres(preferences);
 
     if(normalized.requiredGenres.length > 0) {
         normalized.genre = normalized.requiredGenres[0];
@@ -127,27 +144,32 @@ function normalizeChatPreferences(preferences = {}) {
         normalized.actor = preferences.actor.trim();
     }
 
-    const excludedGenres = normalizeStringArray(preferences.excludedGenres);
+    const excludedGenres = cleanStringArray(preferences.excludedGenres);
     for(const genre of excludedGenres) {
         if(!normalized.requiredGenres.includes(genre)) {
             normalized.excludedGenres.push(genre);
         }
     }
 
-    const excludedActors = normalizeStringArray(preferences.excludedActors);
+    const excludedActors = cleanStringArray(preferences.excludedActors);
     for(const actor of excludedActors) {
         if(actor !== normalized.actor) {
             normalized.excludedActors.push(actor);
         }
     }
 
-    normalized.rating = clampNumber(parsePositiveNumber(preferences.rating), 0, 10);
+    // Limit rating to 0-10
+    normalized.rating = limitNumberToRange(parsePositiveNumber(preferences.rating), 0, 10);
+    // Set runtime limits, min and max
     normalized.runtimeMinMinutes = parsePositiveNumber(preferences.runtimeMinMinutes);
     normalized.runtimeMaxMinutes = parsePositiveNumber(preferences.runtimeMaxMinutes);
-    normalized.bechdelMin = clampNumber(parsePositiveNumber(preferences.bechdelMin), 0, 3);
-    normalized.yearMin = parseYearNumber(preferences.yearMin);
-    normalized.yearMax = parseYearNumber(preferences.yearMax);
+    // Limit bechdel score to 0-3
+    normalized.bechdelMin = limitNumberToRange(parsePositiveNumber(preferences.bechdelMin), 0, 3);
+    // Validate year range
+    normalized.yearMin = validateYear(preferences.yearMin);
+    normalized.yearMax = validateYear(preferences.yearMax);
 
+    // Handle special cases when user enters "under 2 hours" or "over 2 hours"
     if(normalized.runtimeMinMinutes === null && normalized.runtimeMaxMinutes === null) {
         if(preferences.runtime === 120) {
             normalized.runtimeMaxMinutes = 120;
@@ -158,29 +180,26 @@ function normalizeChatPreferences(preferences = {}) {
         }
     }
 
+    // Handles case when user choose "yes" or "no" for passing the bechdel test 
+    // It sets the min to 2 if the user input is yes
     if(normalized.bechdelMin === null && preferences.bechdel === true) {
         normalized.bechdelMin = 2;
     }
 
+    // It sets the max to 1 if the user input is no
     if(preferences.bechdel === false) {
         normalized.bechdelMax = 1;
     }
 
-    if(
-        normalized.runtimeMinMinutes !== null &&
-        normalized.runtimeMaxMinutes !== null &&
-        normalized.runtimeMinMinutes > normalized.runtimeMaxMinutes
-    ) {
+    // If runtime min is greater than max, then swap
+    if(normalized.runtimeMinMinutes !== null && normalized.runtimeMaxMinutes !== null && normalized.runtimeMinMinutes > normalized.runtimeMaxMinutes) {
         const currentMin = normalized.runtimeMinMinutes;
         normalized.runtimeMinMinutes = normalized.runtimeMaxMinutes;
         normalized.runtimeMaxMinutes = currentMin;
     }
 
-    if(
-        normalized.yearMin !== null &&
-        normalized.yearMax !== null &&
-        normalized.yearMin > normalized.yearMax
-    ) {
+    // If input value for min year is greater than max, then swap
+    if(normalized.yearMin !== null && normalized.yearMax !== null && normalized.yearMin > normalized.yearMax) {
         const currentMin = normalized.yearMin;
         normalized.yearMin = normalized.yearMax;
         normalized.yearMax = currentMin;
@@ -189,11 +208,12 @@ function normalizeChatPreferences(preferences = {}) {
     return normalized;
 }
 
-function movieMatchesChatPreferences(movie, preferences) {
+// Checks if a movie matches the users preferences that wwas entered in the chat
+function isMovieValid(movie, preferences) {
     let runtimeMinutes = null;
 
     if(preferences.runtimeMinMinutes !== null || preferences.runtimeMaxMinutes !== null) {
-        runtimeMinutes = parseRuntimeMinutes(movie.runtime);
+        runtimeMinutes = extractRuntimeMinutes(movie.runtime);
     }
 
     if(preferences.runtimeMinMinutes !== null) {
@@ -220,9 +240,11 @@ function movieMatchesChatPreferences(movie, preferences) {
         }
     }
 
+    // If all checks pass, then the movie is valid
     return true;
 }
 
+// Sort movies based on rating, votes, year and name
 function sortChatMovies(left, right) {
     let rightRating = 0;
     if(right.rating !== null && right.rating !== undefined) {
@@ -536,7 +558,7 @@ async function handleRequest(req, res, db) {
                 const filteredMovies = [];
 
                 for(const movie of aggregatedMovies) {
-                    if(movieMatchesChatPreferences(movie, preferences)) {
+                    if(isMovieValid(movie, preferences)) {
                         filteredMovies.push(movie);
                     }
                 }
